@@ -219,3 +219,6 @@ __marimo__/
 
 # Trailhead local database
 *.db
+
+# Editor workspace files
+*.code-workspace
