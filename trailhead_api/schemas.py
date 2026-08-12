@@ -27,6 +27,8 @@ class ConditionOut(BaseModel):
 class TrailOut(BaseModel):
     id: str
     name: str
+    latitude: float
+    longitude: float
     surface: str
     elevation_m: int
     condition: ConditionOut
@@ -60,13 +62,21 @@ def condition_out(condition: Condition | None, now: datetime | None = None) -> C
 def trail_out(trail: Trail, condition: Condition | None, now: datetime | None = None) -> TrailOut:
     """Serialise a trail for the read surface.
 
-    `latitude` and `longitude` are stored but not serialised: the contract's
-    shape omits them. Adding them later is an additive optional field and needs
-    no version bump (contract §6).
+    `latitude` and `longitude` are emitted because the catalogue is the only
+    channel through which a trail's position reaches the worker — it holds no
+    database credentials by design, and coordinates are the input to the
+    weather call. Omitting them does not merely under-document the shape, it
+    stops any weather being fetched at all. Additive under contract §6, so this
+    stays on v1.
+
+    `based_on_observation_at` remains stored but unserialised; nothing consumes
+    it yet.
     """
     return TrailOut(
         id=trail.id,
         name=trail.name,
+        latitude=trail.latitude,
+        longitude=trail.longitude,
         surface=trail.surface.value,
         elevation_m=trail.elevation_m,
         condition=condition_out(condition, now),
