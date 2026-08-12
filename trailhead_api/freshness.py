@@ -39,3 +39,16 @@ def iso_z(moment: datetime | None) -> str | None:
     if moment is None:
         return None
     return as_utc(moment).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+def to_storage(moment: datetime) -> datetime:
+    """Canonical form for persistence and lookup: naive UTC.
+
+    SQLite has no timezone type, so an aware datetime and its naive UTC
+    equivalent do not compare equal once round-tripped. That matters for the
+    contract's idempotency key: `2026-08-10T06:00:00Z` and
+    `2026-08-10T08:00:00+02:00` are the same instant, and a retry that spelled
+    the offset differently must collide with the original rather than insert a
+    second observation for the same reading.
+    """
+    return as_utc(moment).replace(tzinfo=None)
