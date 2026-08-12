@@ -7,7 +7,7 @@ from trailhead_api.schemas import NEVER_DERIVED_REASON
 
 from .conftest import make_condition, make_trail, recent
 
-TRAIL_KEYS = {"id", "name", "surface", "elevation_m", "condition"}
+TRAIL_KEYS = {"id", "name", "latitude", "longitude", "surface", "elevation_m", "condition"}
 CONDITION_KEYS = {"status", "reason", "derived_at", "stale"}
 
 
@@ -15,6 +15,47 @@ def test_health(client):
     response = client.get("/health")
     assert response.status_code == 200
     assert response.json() == {"status": "ok"}
+
+
+def test_coordinates_are_served(client, session):
+    """The worker cannot poll weather without these, and must never default them.
+
+    A trail served without coordinates would leave the worker with nothing to
+    fetch; a worker that substituted (0, 0) would post real-looking
+    observations for a point in the Gulf of Guinea.
+    """
+    make_trail(session, "t_ridgeway", "Ridgeway Loop")
+
+    for trail in (
+        client.get("/api/v1/trails").json()["trails"][0],
+        client.get("/api/v1/trails/t_ridgeway").json(),
+    ):
+        assert trail["latitude"] == 51.5
+        assert trail["longitude"] == -1.2
+
+
+def test_coordinates_are_served_even_when_never_derived(client, session):
+    """A trail with no condition is exactly the one the worker most needs to poll."""
+    make_trail(session, "t_new", "Newly Added Trail")
+
+    trail = client.get("/api/v1/trails", params={"status": "unknown"}).json()["trails"][0]
+
+    assert trail["latitude"] == 51.5
+    assert trail["longitude"] == -1.2
+    assert trail["condition"]["status"] == "unknown"
+
+
+def test_negative_and_fractional_coordinates_survive_the_round_trip(client, session):
+    """Sign and precision are load-bearing: a dropped minus sign is another hemisphere."""
+    trail = make_trail(session, "t_south", "Southern Track")
+    trail.latitude = -45.8762
+    trail.longitude = 170.5028
+    session.commit()
+
+    body = client.get("/api/v1/trails/t_south").json()
+
+    assert body["latitude"] == -45.8762
+    assert body["longitude"] == 170.5028
 
 
 def test_list_returns_trails_with_their_condition(client, session):
@@ -49,9 +90,8 @@ def test_response_shape_is_exactly_the_contract(client, session):
 
     assert set(trail) == TRAIL_KEYS
     assert set(trail["condition"]) == CONDITION_KEYS
-    # Stored, deliberately not serialised — the contract's shape omits them.
-    assert "latitude" not in trail
-    assert "longitude" not in trail
+    # Still stored-only: nothing consumes it yet.
+    assert "based_on_observation_at" not in trail["condition"]
 
 
 def test_trail_without_observations_is_unknown_not_absent(client, session):
