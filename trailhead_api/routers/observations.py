@@ -1,14 +1,15 @@
 """The ingest surface: the worker reports weather, the API judges the trail.
 
-Contract §2 and §3. The worker sends facts; this module turns them into a
+Contract §3 (ingest), §3.2 (timestamp bounds) and §4.1 (which observation a
+condition derives from). The worker sends facts; this module turns them into a
 judgement, so the rules stay on this side of the boundary.
 """
 
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status as http_status
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -19,16 +20,23 @@ from ..rules import Weather, derive
 
 router = APIRouter(prefix="/api/v1", tags=["observations"])
 
-# Contract §2. The worker discriminates this exact string from FastAPI's own
+# Contract §3. The worker discriminates this exact string from FastAPI's own
 # {"detail": "Not Found"} to tell "unknown trail, skip it" apart from "the
 # endpoint is missing, stop and raise". Changing it needs a contract change.
 UNKNOWN_TRAIL_DETAIL = "unknown trail"
 
+# Contract §3.2. Five minutes of future tolerance absorbs clock skew between
+# hosts; anything further ahead is a provider or parsing error. Seven days back
+# stops a replayed backlog from rewriting recent history.
+FUTURE_TOLERANCE = timedelta(minutes=5)
+PAST_LIMIT = timedelta(days=7)
+OUT_OF_BOUNDS_DETAIL = "observed_at out of bounds"
+
 
 class ObservationIn(BaseModel):
-    """One weather reading. Exactly five fields — see contract §2.
+    """One weather reading. Exactly five fields — see contract §3.
 
-    `extra="forbid"` enforces §3's "the worker must never send a `status`".
+    `extra="forbid"` enforces §4's "the worker must never send a `status`".
     Silently ignoring one would let a worker violate the contract forever
     without ever finding out; a 422 tells it immediately.
     """
@@ -48,7 +56,7 @@ class IngestConditionOut(BaseModel):
     """The condition as returned by ingest.
 
     Deliberately separate from the read surface's `ConditionOut`: contract §1
-    and §2 both state this shape carries no `stale`, because staleness is a
+    and §3 both state this shape carries no `stale`, because staleness is a
     property of the read.
     """
 
@@ -83,6 +91,11 @@ def _current_condition(session: Session, trail_id: str) -> Condition | None:
     return session.execute(stmt).scalars().first()
 
 
+def _within_bounds(observed_at: datetime, now: datetime) -> bool:
+    """Both arguments in storage form (naive UTC)."""
+    return now - PAST_LIMIT <= observed_at <= now + FUTURE_TOLERANCE
+
+
 @router.post(
     "/trails/{trail_id}/observations",
     response_model=IngestOut,
@@ -94,15 +107,21 @@ def post_observation(
     response: Response,
     session: Session = Depends(get_session),
 ) -> IngestOut:
+    observed_at = to_storage(payload.observed_at)
+
+    # Bounds before anything is looked up or stored: an out-of-range reading is
+    # a malformed body, and §4.1's newest-held rule is only safe because a
+    # future-stamped reading can never be stored to become "newest".
+    if not _within_bounds(observed_at, to_storage(utc_now())):
+        raise HTTPException(status_code=422, detail=OUT_OF_BOUNDS_DETAIL)
+
     trail = session.get(Trail, trail_id)
     if trail is None:
         # One bad id must not stop a polling cycle, so this is a skip signal,
         # not a failure. The body is contractual — see UNKNOWN_TRAIL_DETAIL.
         raise HTTPException(status_code=404, detail=UNKNOWN_TRAIL_DETAIL)
 
-    observed_at = to_storage(payload.observed_at)
-
-    # Idempotency, contract §2: the worker retries, and a retried observation
+    # Idempotency, contract §3: the worker retries, and a retried observation
     # must not skew anything. Re-posting the same (trail_id, observed_at)
     # returns 200 with the existing condition and derives nothing new.
     #
@@ -119,6 +138,13 @@ def post_observation(
     ).scalars().first()
     if existing is not None:
         return _replay(session, trail_id, response)
+
+    # Contract §4.1: derive from the newest observed_at held for this trail,
+    # not from whatever arrived last. Read before the insert, so the new
+    # reading is compared only against what was already held.
+    newest_held = session.execute(
+        select(func.max(Observation.observed_at)).where(Observation.trail_id == trail_id)
+    ).scalar()
 
     session.add(
         Observation(
@@ -138,8 +164,20 @@ def post_observation(
         session.rollback()
         return _replay(session, trail_id, response)
 
-    # Derive synchronously, from the observation just posted: contract §2 says
-    # a successful response means the condition is already updated. Conditions
+    if newest_held is not None and observed_at <= newest_held:
+        # An older reading: stored, but it derives nothing. Re-deriving "now"
+        # from the unchanged newest reading would advance derived_at and reset
+        # `stale` without any newer weather — v1's confidently fresh wrong
+        # answer. The 201 says "stored", not "this is the trail's condition".
+        standing = _current_condition(session, trail_id)
+        if standing is None:
+            session.rollback()
+            raise HTTPException(status_code=500, detail="observation stored without a condition")
+        session.commit()
+        return _as_out(standing)
+
+    # Derive synchronously, from the reading just posted: contract §3 says a
+    # successful response means the condition is already updated. Conditions
     # are append-only, so this supersedes rather than edits.
     derived_status, reason = derive(
         trail.surface,
@@ -168,7 +206,8 @@ def _replay(session: Session, trail_id: str, response: Response) -> IngestOut:
     condition = _current_condition(session, trail_id)
     if condition is None:
         # An observation exists with no condition behind it. Not reachable by
-        # this endpoint, which always writes both; treat it as a server fault
-        # rather than inventing a status the rules never produced.
+        # this endpoint, whose first observation for a trail always derives;
+        # treat it as a server fault rather than inventing a status the rules
+        # never produced.
         raise HTTPException(status_code=500, detail="observation stored without a condition")
     return _as_out(condition)
