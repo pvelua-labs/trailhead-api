@@ -56,7 +56,9 @@ def test_every_trail_appears_with_its_name_surface_condition_and_age(client, ses
     assert "dirt" in body
     assert "MUDDY" in body
     assert "22 mm of rain in the last 72 h on a dirt surface" in body
-    assert "judged 2 h ago" in body
+    # The column header says "Judged", so the cell does not repeat the word.
+    assert "2 h ago" in body
+    assert "judged 2 h ago" not in body
 
 
 def test_all_five_trails_are_listed_unfiltered(client, session):
@@ -77,7 +79,7 @@ def test_an_unknown_trail_is_a_normal_row(client, session):
     assert "Newly Added Trail" in body
     assert "UNKNOWN" in body
     assert "no observations yet" in body
-    assert "never judged" in body
+    assert ">never<" in body
 
 
 def test_a_never_judged_trail_carries_no_stale_marker(client, session):
@@ -86,7 +88,7 @@ def test_a_never_judged_trail_carries_no_stale_marker(client, session):
 
     body = page(client).text
 
-    assert "never judged" in body
+    assert ">never<" in body
     assert "STALE" not in body
 
 
@@ -246,18 +248,18 @@ def test_the_ui_does_not_disturb_the_json_surface(client, session):
 
 
 def test_age_phrase_at_each_boundary():
-    assert age_phrase(None, NOW) == "never judged"
-    assert age_phrase(NOW - timedelta(seconds=20), NOW) == "judged just now"
-    assert age_phrase(NOW - timedelta(minutes=1), NOW) == "judged 1 min ago"
-    assert age_phrase(NOW - timedelta(minutes=59), NOW) == "judged 59 min ago"
-    assert age_phrase(NOW - timedelta(hours=1), NOW) == "judged 1 h ago"
-    assert age_phrase(NOW - timedelta(hours=23), NOW) == "judged 23 h ago"
-    assert age_phrase(NOW - timedelta(days=1), NOW) == "judged 1 day ago"
-    assert age_phrase(NOW - timedelta(days=3), NOW) == "judged 3 days ago"
+    assert age_phrase(None, NOW) == "never"
+    assert age_phrase(NOW - timedelta(seconds=20), NOW) == "just now"
+    assert age_phrase(NOW - timedelta(minutes=1), NOW) == "1 min ago"
+    assert age_phrase(NOW - timedelta(minutes=59), NOW) == "59 min ago"
+    assert age_phrase(NOW - timedelta(hours=1), NOW) == "1 h ago"
+    assert age_phrase(NOW - timedelta(hours=23), NOW) == "23 h ago"
+    assert age_phrase(NOW - timedelta(days=1), NOW) == "1 day ago"
+    assert age_phrase(NOW - timedelta(days=3), NOW) == "3 days ago"
 
 
 def test_age_phrase_treats_a_naive_timestamp_as_utc():
     """SQLite hands back naive datetimes; comparing naive to aware would raise."""
     naive = (NOW - timedelta(hours=2)).replace(tzinfo=None)
 
-    assert age_phrase(naive, NOW) == "judged 2 h ago"
+    assert age_phrase(naive, NOW) == "2 h ago"

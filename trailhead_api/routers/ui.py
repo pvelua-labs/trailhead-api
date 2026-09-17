@@ -53,22 +53,25 @@ def age_phrase(derived_at: datetime | None, now: datetime | None = None) -> str:
     Computed server-side, because "2 h ago" in the browser's clock would need
     JavaScript. `stale` itself is never recomputed here — it is the API's
     judgement (§1: older than six hours or null), and the page shows it.
+
+    The phrase does not repeat the column header: the "Judged" column reads
+    "9 min ago", not "judged 9 min ago".
     """
     if derived_at is None:
         # Not "stale": nothing has happened yet, which is a different thing
         # from a judgement that has gone off.
-        return "never judged"
+        return "never"
 
     minutes = int((as_utc(now or utc_now()) - as_utc(derived_at)).total_seconds() // 60)
     if minutes < 1:
-        return "judged just now"
+        return "just now"
     if minutes < 60:
-        return f"judged {minutes} min ago"
+        return f"{minutes} min ago"
     hours = minutes // 60
     if hours < 24:
-        return f"judged {hours} h ago"
+        return f"{hours} h ago"
     days = hours // 24
-    return f"judged {days} day{'s' if days != 1 else ''} ago"
+    return f"{days} day{'s' if days != 1 else ''} ago"
 
 
 @router.get("/", response_class=HTMLResponse)
