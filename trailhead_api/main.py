@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from .db import Base, engine
-from .routers import observations, trail_create, trails
+from .routers import forecast, observations, trail_create, trails
 
 
 def init_db() -> None:
@@ -26,6 +26,7 @@ app = FastAPI(title="Trailhead API", version="1.0.0", lifespan=lifespan)
 app.include_router(trails.router)
 app.include_router(trail_create.router)
 app.include_router(observations.router)
+app.include_router(forecast.router)
 
 
 @app.get("/health")

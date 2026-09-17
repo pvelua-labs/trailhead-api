@@ -2,17 +2,13 @@
 
 On its own router because §2 fixes the 422 body as `{"detail": "<what was
 wrong>"}` — a string — while FastAPI's default puts a list of error objects
-there. The override is scoped to this router, so the ingest surface keeps the
-422 shape it already has.
+there. The override lives in `validation.py`, which §9's forecast router shares;
+the ingest surface keeps the 422 shape it already has.
 """
 
-from collections.abc import Callable, Coroutine
-from typing import Annotated, Any
+from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status as http_status
-from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
-from fastapi.routing import APIRoute
+from fastapi import APIRouter, Depends, HTTPException, status as http_status
 from pydantic import BaseModel, ConfigDict, Field, StrictInt
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -20,36 +16,9 @@ from sqlalchemy.orm import Session
 from ..db import get_session
 from ..models import Surface, Trail
 from ..schemas import TrailOut, trail_out
+from .validation import ContractValidationRoute
 
 TRAIL_EXISTS_DETAIL = "trail exists"
-
-
-def describe_errors(errors: list[dict[str, Any]]) -> str:
-    """Render validation errors as the one string §2's 422 body carries."""
-    parts = []
-    for error in errors:
-        where = ".".join(str(part) for part in error.get("loc", ()) if part != "body")
-        parts.append(f"{where}: {error['msg']}" if where else error["msg"])
-    return "; ".join(parts)
-
-
-class ContractValidationRoute(APIRoute):
-    """Turns FastAPI's request-validation 422 into §2's string-detail body."""
-
-    def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
-        handler = super().get_route_handler()
-
-        async def route_handler(request: Request) -> Response:
-            try:
-                return await handler(request)
-            except RequestValidationError as exc:
-                return JSONResponse(
-                    status_code=http_status.HTTP_422_UNPROCESSABLE_CONTENT,
-                    content={"detail": describe_errors(list(exc.errors()))},
-                )
-
-        return route_handler
-
 
 router = APIRouter(prefix="/api/v1", tags=["trails"], route_class=ContractValidationRoute)
 
