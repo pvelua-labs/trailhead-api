@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+
+{% block title %}Trailhead — not a status{% endblock %}
+
+{% block content %}
+<p class="empty">
+  &ldquo;{{ value }}&rdquo; is not a trail status. Valid values: {{ options | join(", ") }}.
+</p>
+<p><a href="/">Back to all trails</a></p>
+{% endblock %}

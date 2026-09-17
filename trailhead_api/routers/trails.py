@@ -54,11 +54,17 @@ def _current_condition():
     return aliased(Condition, current)
 
 
-@router.get("/trails", response_model=TrailListOut)
-def list_trails(
-    status: StatusFilter | None = Query(default=None),
-    session: Session = Depends(get_session),
-) -> TrailListOut:
+def trail_rows(
+    session: Session, status: StatusFilter | None = None
+) -> list[tuple[Trail, Condition | None]]:
+    """Every trail with its current condition, optionally filtered.
+
+    Shared with the web UI (Brief §4.2) so that the page and the JSON surface
+    cannot disagree about what the catalogue contains: one query, one filter,
+    one ordering. The UI serialises these rows through `trail_out` exactly as
+    this module does, which is what keeps it a consumer of the §1 shape rather
+    than of the database.
+    """
     current = _current_condition()
 
     # OUTER join, not inner: a trail with no condition is `unknown`, and must
@@ -75,7 +81,15 @@ def list_trails(
     # the list does not reshuffle between identical requests.
     stmt = stmt.order_by(Trail.name, Trail.id)
 
-    rows = session.execute(stmt).all()
+    return list(session.execute(stmt).all())
+
+
+@router.get("/trails", response_model=TrailListOut)
+def list_trails(
+    status: StatusFilter | None = Query(default=None),
+    session: Session = Depends(get_session),
+) -> TrailListOut:
+    rows = trail_rows(session, status)
     return TrailListOut(trails=[trail_out(trail, condition) for trail, condition in rows])
 
 
