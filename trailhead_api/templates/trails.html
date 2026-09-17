@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+
+{% block content %}
+{# One control, and it is a plain GET form: no JavaScript, and the chosen value
+   round-trips so the page shows what it is filtering. #}
+<form method="get" action="/">
+  <label for="status">Status</label>
+  <select id="status" name="status">
+    <option value="all"{% if not selected %} selected{% endif %}>all</option>
+    {% for option in options %}
+    <option value="{{ option }}"{% if selected == option %} selected{% endif %}>{{ option }}</option>
+    {% endfor %}
+  </select>
+  <button type="submit">Show</button>
+</form>
+
+{% if rows %}
+<table>
+  <thead>
+    <tr>
+      <th>Trail</th>
+      <th>Surface</th>
+      <th>Condition</th>
+      <th>Why</th>
+      <th>Judged</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for row in rows %}
+    <tr>
+      <td>{{ row.name }}</td>
+      <td>{{ row.surface }}</td>
+      <td><span class="status {{ row.status }}">{{ row.status | upper }}</span></td>
+      <td>{{ row.reason }}</td>
+      <td class="age"{% if row.derived_at %} title="{{ row.derived_at }}"{% endif %}>{{ row.age }}{% if row.stale and row.derived_at %} <span class="stale">STALE</span>{% endif %}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% elif filtered %}
+<p class="empty">No trails match this filter.</p>
+{% else %}
+<p class="empty">No trails yet.</p>
+{% endif %}
+{% endblock %}

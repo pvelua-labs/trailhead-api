@@ -5,6 +5,7 @@ description = "Trailhead API — the trail catalogue, the condition rules, and t
 requires-python = ">=3.11,<3.12"
 dependencies = [
     "fastapi>=0.115",
+    "jinja2>=3.1.6",
     "sqlalchemy>=2.0",
     "uvicorn[standard]>=0.30",
 ]
