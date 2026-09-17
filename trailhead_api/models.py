@@ -4,9 +4,10 @@ Trail, Observation, Condition — as defined in Trailhead — System Design §4.
 """
 
 import enum
-from datetime import datetime
+from datetime import date as date_type, datetime
 
 from sqlalchemy import (
+    Date,
     DateTime,
     Enum,
     Float,
@@ -99,3 +100,58 @@ class Condition(Base):
     )
 
     trail: Mapped[Trail] = relationship(back_populates="conditions")
+
+
+class Forecast(Base):
+    """The one forecast held for a trail — contract §9.
+
+    **Not append-only, unlike Observation and Condition.** §9.2 settles the
+    forecast as a whole-body replacement: a newer `retrieved_at` replaces every
+    day. So there is one row per trail, keyed by the trail, and its days are
+    replaced with it rather than accumulating versions nobody reads.
+    """
+
+    __tablename__ = "forecasts"
+
+    trail_id: Mapped[str] = mapped_column(ForeignKey("trails.id"), primary_key=True)
+    # The ordering key, client-supplied and rule-bearing (§9.2). Deliberately
+    # NOT §3.1's fetched_at, from which no rule may derive.
+    retrieved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+    days: Mapped[list["ForecastDay"]] = relationship(
+        back_populates="forecast",
+        cascade="all, delete-orphan",
+        order_by="ForecastDay.date",
+    )
+
+
+class ForecastDay(Base):
+    """One forecast day: the provider's facts, plus the API's judgement.
+
+    `status` and `reason` are derived here as they are for an observation
+    (§4), but from different quantities — snowfall accumulation rather than
+    snow depth, and a calendar day's precipitation rather than a rolling 24
+    hours (§9.4).
+    """
+
+    __tablename__ = "forecast_days"
+    __table_args__ = (
+        UniqueConstraint("trail_id", "date", name="uq_forecast_day_trail_date"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    trail_id: Mapped[str] = mapped_column(
+        ForeignKey("forecasts.trail_id"), nullable=False, index=True
+    )
+    date: Mapped[date_type] = mapped_column(Date, nullable=False)
+
+    precipitation_mm: Mapped[float] = mapped_column(Float, nullable=False)
+    precipitation_probability_max_pct: Mapped[int] = mapped_column(Integer, nullable=False)
+    temperature_min_c: Mapped[float] = mapped_column(Float, nullable=False)
+    temperature_max_c: Mapped[float] = mapped_column(Float, nullable=False)
+    snowfall_cm: Mapped[float] = mapped_column(Float, nullable=False)
+
+    status: Mapped[Status] = mapped_column(Enum(Status, native_enum=False), nullable=False)
+    reason: Mapped[str] = mapped_column(String, nullable=False)
+
+    forecast: Mapped[Forecast] = relationship(back_populates="days")
