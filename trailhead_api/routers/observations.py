@@ -3,6 +3,11 @@
 Contract §3 (ingest), §3.2 (timestamp bounds) and §4.1 (which observation a
 condition derives from). The worker sends facts; this module turns them into a
 judgement, so the rules stay on this side of the boundary.
+
+Authenticated since N1 (Contract §10, 2026-12-21): a missing or wrong service
+token is 401, enforced by `require_service_token` before anything else runs —
+before the timestamp-bounds check, before the trail lookup, before anything
+that would otherwise touch the database.
 """
 
 from datetime import datetime, timedelta
@@ -13,12 +18,13 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from ..auth import require_service_token
 from ..db import get_session
 from ..freshness import iso_z, to_storage, utc_now
 from ..models import Condition, Observation, Trail
 from ..rules import Weather, derive
 
-router = APIRouter(prefix="/api/v1", tags=["observations"])
+router = APIRouter(prefix="/api/v1", tags=["observations"], dependencies=[Depends(require_service_token)])
 
 # Contract §3. The worker discriminates this exact string from FastAPI's own
 # {"detail": "Not Found"} to tell "unknown trail, skip it" apart from "the
