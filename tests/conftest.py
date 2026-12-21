@@ -16,10 +16,28 @@ from trailhead_api.models import Condition, Status, Surface, Trail
 # so endpoint tests build timestamps relative to `recent()` instead.
 NOW = datetime(2026, 8, 10, 12, 0, 0, tzinfo=UTC)
 
+# N1 (Contract §10, 2026-12-21): an obviously-fake placeholder, agreed with the
+# Worker builder — never anything resembling a real secret, never read from
+# the environment the lead actually sets. Exported so test_auth.py can refer
+# to the exact same value rather than retyping it.
+TEST_SERVICE_TOKEN = "test-token-not-a-secret"
+
 
 def recent(hours: float = 1.0) -> datetime:
     """A real-clock timestamp `hours` in the past."""
     return datetime.now(UTC) - timedelta(hours=hours)
+
+
+@pytest.fixture(autouse=True)
+def service_tokens(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Configure the one token the whole suite authenticates with.
+
+    Autouse so every test — not just the ones that import this fixture by
+    name — runs with TRAILHEAD_SERVICE_TOKENS set. Without it the default
+    `client` fixture's Authorization header would match nothing, and every
+    write-surface test would 401 instead of testing what it's named for.
+    """
+    monkeypatch.setenv("TRAILHEAD_SERVICE_TOKENS", TEST_SERVICE_TOKEN)
 
 
 @pytest.fixture
@@ -41,10 +59,20 @@ def session() -> Iterator[Session]:
 
 @pytest.fixture
 def client(session: Session) -> Iterator[TestClient]:
+    """A client authenticated with the one configured test token.
+
+    This is the fixture nearly every test in the suite uses, and nearly all of
+    them predate N1 and have nothing to do with authentication — so it carries
+    a valid Authorization header by default. test_auth.py is where the 401
+    behaviour itself is covered, with its own unauthenticated client or an
+    explicit bad header.
+    """
     app.dependency_overrides[get_session] = lambda: session
     # Constructed without the context manager on purpose: entering it would run
     # the lifespan, which creates the on-disk schema. Tests supply their own.
-    yield TestClient(app)
+    yield TestClient(
+        app, headers={"Authorization": f"Bearer {TEST_SERVICE_TOKEN}"}
+    )
     app.dependency_overrides.clear()
 
 
