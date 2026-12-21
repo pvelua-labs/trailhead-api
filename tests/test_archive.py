@@ -234,14 +234,32 @@ def test_archived_check_runs_after_the_auth_guard(client, bare_client, session):
     assert response.status_code == 401
 
 
-def test_archived_check_runs_before_timestamp_bounds_would_matter(client, session):
-    """An archived trail is rejected 409 even when the body would also have
-    been a 422 out-of-bounds — the archived check happens first either way,
-    which only matters in that it still never stores anything."""
+def test_archived_check_runs_after_timestamp_bounds(client, session):
+    """observations.py checks timestamp bounds before it even looks the trail
+    up (the bounds check needs no trail row), so an out-of-bounds observed_at
+    for an archived trail is still 422 -- the same answer as for any other
+    trail. The archived 409 only ever fires once bounds and the trail lookup
+    have already passed, which is what the next test pins."""
     make_trail(session, "t_ridgeway", "Ridgeway Loop")
     archive(client)
 
     far_future = (datetime.now(UTC) + timedelta(days=1)).isoformat(timespec="seconds")
     response = observe(client, observed_at=far_future)
 
+    assert response.status_code == 422
+    assert response.json() == {"detail": "observed_at out of bounds"}
+
+
+def test_archived_check_runs_before_storage_once_bounds_and_lookup_pass(client, session):
+    """A well-formed, in-bounds observation for an archived trail is 409 --
+    the archived guard runs after the trail is found but before anything is
+    stored or derived."""
+    make_trail(session, "t_ridgeway", "Ridgeway Loop")
+    archive(client)
+
+    response = observe(client)
+
     assert response.status_code == 409
+    assert response.json() == {"detail": "trail is archived"}
+    assert session.query(Observation).count() == 0
+    assert session.query(Condition).count() == 0
