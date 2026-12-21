@@ -16,7 +16,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from ..db import get_session
-from ..freshness import is_stale, utc_now
+from ..freshness import as_utc, is_stale, utc_now
 from .trails import trail_rows
 
 router = APIRouter(prefix="/api/v1", tags=["status"])
@@ -26,6 +26,13 @@ class StatusOut(BaseModel):
     catalogue_size: int
     newest_derivation_age_seconds: float | None
     stale_count: int
+
+
+def _age_seconds(derived_at: datetime, now: datetime) -> float:
+    """Seconds between a derivation and now, using the same UTC normalisation
+    `is_stale` relies on (SQLite hands back naive datetimes; everything stored
+    is UTC by contract)."""
+    return (as_utc(now) - as_utc(derived_at)).total_seconds()
 
 
 @router.get("/status", response_model=StatusOut)
@@ -59,12 +66,3 @@ def catalogue_status(session: Session = Depends(get_session)) -> StatusOut:
         newest_derivation_age_seconds=newest_derivation_age_seconds,
         stale_count=stale_count,
     )
-
-
-def _age_seconds(derived_at: datetime, now: datetime) -> float:
-    """Seconds between a derivation and now, using the same UTC normalisation
-    `is_stale` relies on (SQLite hands back naive datetimes; everything stored
-    is UTC by contract)."""
-    from ..freshness import as_utc
-
-    return (as_utc(now) - as_utc(derived_at)).total_seconds()
