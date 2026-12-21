@@ -4,6 +4,9 @@ On its own router because §2 fixes the 422 body as `{"detail": "<what was
 wrong>"}` — a string — while FastAPI's default puts a list of error objects
 there. The override lives in `validation.py`, which §9's forecast router shares;
 the ingest surface keeps the 422 shape it already has.
+
+Authenticated since N1 (Contract §10, 2026-12-21): a missing or wrong service
+token is 401, enforced by `require_service_token` before anything else runs.
 """
 
 from typing import Annotated
@@ -13,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictInt
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from ..auth import require_service_token
 from ..db import get_session
 from ..models import Surface, Trail
 from ..schemas import TrailOut, trail_out
@@ -20,7 +24,12 @@ from .validation import ContractValidationRoute
 
 TRAIL_EXISTS_DETAIL = "trail exists"
 
-router = APIRouter(prefix="/api/v1", tags=["trails"], route_class=ContractValidationRoute)
+router = APIRouter(
+    prefix="/api/v1",
+    tags=["trails"],
+    route_class=ContractValidationRoute,
+    dependencies=[Depends(require_service_token)],
+)
 
 
 class TrailIn(BaseModel):
