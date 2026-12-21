@@ -488,4 +488,5 @@ def test_the_trail_object_carries_no_forecast_key(client, session):
         "surface",
         "elevation_m",
         "condition",
+        "archived",
     }

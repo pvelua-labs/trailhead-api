@@ -7,10 +7,6 @@ checked by `require_service_token` on `trail_create.router` and
 
 from datetime import UTC, datetime, timedelta
 
-import pytest
-from fastapi.testclient import TestClient
-
-from trailhead_api.main import app
 from trailhead_api.models import Observation, Trail
 
 from .conftest import TEST_SERVICE_TOKEN, make_trail
@@ -36,17 +32,6 @@ def observation_body() -> dict:
         "temperature_c": 14.5,
         "snow_depth_cm": 0.0,
     }
-
-
-@pytest.fixture
-def bare_client(session):
-    """A TestClient with no Authorization header at all, unlike the shared
-    `client` fixture which carries a valid one by default."""
-    from trailhead_api.db import get_session
-
-    app.dependency_overrides[get_session] = lambda: session
-    yield TestClient(app)
-    app.dependency_overrides.clear()
 
 
 # --- POST /api/v1/trails -----------------------------------------------------

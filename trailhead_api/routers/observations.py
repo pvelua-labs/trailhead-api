@@ -8,6 +8,10 @@ Authenticated since N1 (Contract §10, 2026-12-21): a missing or wrong service
 token is 401, enforced by `require_service_token` before anything else runs —
 before the timestamp-bounds check, before the trail lookup, before anything
 that would otherwise touch the database.
+
+N4 (Contract §10, 2026-12-21): an archived trail rejects a posted observation
+with 409, checked after the auth guard and the timestamp-bounds check, before
+anything is stored or derived for it.
 """
 
 from datetime import datetime, timedelta
@@ -30,6 +34,11 @@ router = APIRouter(prefix="/api/v1", tags=["observations"], dependencies=[Depend
 # {"detail": "Not Found"} to tell "unknown trail, skip it" apart from "the
 # endpoint is missing, stop and raise". Changing it needs a contract change.
 UNKNOWN_TRAIL_DETAIL = "unknown trail"
+
+# Contract §10 (N4, 2026-12-21). Distinct from UNKNOWN_TRAIL_DETAIL: the
+# trail exists and the route is correctly addressed -- it is the trail's
+# state, not the request, that is refused.
+ARCHIVED_TRAIL_DETAIL = "trail is archived"
 
 # Contract §3.2. Five minutes of future tolerance absorbs clock skew between
 # hosts; anything further ahead is a provider or parsing error. Seven days back
@@ -126,6 +135,13 @@ def post_observation(
         # One bad id must not stop a polling cycle, so this is a skip signal,
         # not a failure. The body is contractual — see UNKNOWN_TRAIL_DETAIL.
         raise HTTPException(status_code=404, detail=UNKNOWN_TRAIL_DETAIL)
+
+    # N4: the trail exists but has been archived. Distinct from 404 (the
+    # trail is real and the route is correctly addressed) and from 422 (the
+    # body is well-formed) -- it is the trail's state that refuses this,
+    # hence 409. Checked before anything is stored or derived.
+    if trail.archived:
+        raise HTTPException(status_code=409, detail=ARCHIVED_TRAIL_DETAIL)
 
     # Idempotency, contract §3: the worker retries, and a retried observation
     # must not skew anything. Re-posting the same (trail_id, observed_at)

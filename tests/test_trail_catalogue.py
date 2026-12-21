@@ -7,7 +7,7 @@ from trailhead_api.schemas import NEVER_DERIVED_REASON
 
 from .conftest import make_condition, make_trail, recent
 
-TRAIL_KEYS = {"id", "name", "latitude", "longitude", "surface", "elevation_m", "condition"}
+TRAIL_KEYS = {"id", "name", "latitude", "longitude", "surface", "elevation_m", "condition", "archived"}
 CONDITION_KEYS = {"status", "reason", "derived_at", "stale"}
 
 

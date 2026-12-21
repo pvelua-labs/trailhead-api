@@ -32,6 +32,9 @@ class TrailOut(BaseModel):
     surface: str
     elevation_m: int
     condition: ConditionOut
+    # N4 (Contract §10, 2026-12-21): always present, so a client never has to
+    # infer "not archived" from the field's absence.
+    archived: bool
 
 
 class TrailListOut(BaseModel):
@@ -80,4 +83,5 @@ def trail_out(trail: Trail, condition: Condition | None, now: datetime | None = 
         surface=trail.surface.value,
         elevation_m=trail.elevation_m,
         condition=condition_out(condition, now),
+        archived=trail.archived,
     )

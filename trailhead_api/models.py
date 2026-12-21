@@ -7,6 +7,7 @@ import enum
 from datetime import date as date_type, datetime
 
 from sqlalchemy import (
+    Boolean,
     Date,
     DateTime,
     Enum,
@@ -53,6 +54,10 @@ class Trail(Base):
     longitude: Mapped[float] = mapped_column(Float, nullable=False)
     surface: Mapped[Surface] = mapped_column(Enum(Surface, native_enum=False), nullable=False)
     elevation_m: Mapped[int] = mapped_column(Integer, nullable=False)
+    # N4 (Contract §10, 2026-12-21): a trail is never deleted when archived --
+    # its observations, conditions and forecast stay stored. Archival only
+    # changes what the default read and the worker's polling see.
+    archived: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
 
     conditions: Mapped[list["Condition"]] = relationship(
         back_populates="trail", cascade="all, delete-orphan"
