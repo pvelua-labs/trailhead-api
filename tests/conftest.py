@@ -76,6 +76,19 @@ def client(session: Session) -> Iterator[TestClient]:
     app.dependency_overrides.clear()
 
 
+@pytest.fixture
+def bare_client(session: Session) -> Iterator[TestClient]:
+    """A client with no Authorization header at all, unlike `client` above.
+
+    Shared across test modules (originally test_auth.py's own fixture) so any
+    test proving a 401, or proving a guard runs *after* the auth guard, can use
+    the same unauthenticated client rather than each module growing its own.
+    """
+    app.dependency_overrides[get_session] = lambda: session
+    yield TestClient(app)
+    app.dependency_overrides.clear()
+
+
 def make_trail(
     session: Session,
     trail_id: str,
