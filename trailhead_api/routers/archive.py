@@ -17,8 +17,7 @@ from ..auth import require_service_token
 from ..db import get_session
 from ..models import Trail
 from ..schemas import TrailOut, trail_out
-from .trails import _current_condition
-from sqlalchemy import select
+from .trails import trail_rows
 
 router = APIRouter(prefix="/api/v1", tags=["archive"], dependencies=[Depends(require_service_token)])
 
@@ -43,12 +42,9 @@ def archive_trail(trail_id: str, session: Session = Depends(get_session)) -> Tra
         session.commit()
         session.refresh(trail)
 
-    current = _current_condition()
-    row = session.execute(
-        select(Trail, current).outerjoin(current, Trail.id == current.trail_id).where(
-            Trail.id == trail_id
-        )
-    ).one_or_none()
-    # row cannot be None here: the trail was just confirmed to exist above.
-    _, condition = row
+    # include_archived=True: this trail may now be archived, and a direct
+    # lookup (here, by id, right after archiving it) is not "the default
+    # read" that excludes it.
+    rows = trail_rows(session, include_archived=True)
+    condition = next((c for t, c in rows if t.id == trail_id), None)
     return trail_out(trail, condition)
