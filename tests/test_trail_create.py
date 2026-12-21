@@ -36,7 +36,8 @@ def test_creating_returns_201_with_the_full_trail_and_an_unknown_condition(clien
     response = create(client)
 
     assert response.status_code == 201
-    assert response.json() == {**BODY, "condition": UNKNOWN}
+    # N4: a freshly created trail is never archived.
+    assert response.json() == {**BODY, "condition": UNKNOWN, "archived": False}
 
 
 def test_the_created_trail_is_stored_as_sent(client, session):
@@ -55,7 +56,7 @@ def test_the_created_trail_is_readable_by_id(client, session):
     response = client.get("/api/v1/trails/t_ridgeway")
 
     assert response.status_code == 200
-    assert response.json() == {**BODY, "condition": UNKNOWN}
+    assert response.json() == {**BODY, "condition": UNKNOWN, "archived": False}
 
 
 # --- The §5 guarantees: the worker discovers trails by re-listing -----------
