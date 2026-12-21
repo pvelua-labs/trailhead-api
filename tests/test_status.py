@@ -8,7 +8,13 @@ an empty catalogue, not an error — that is the done-when in the ASSIGN.
 
 from datetime import timedelta
 
+import pytest
+from fastapi.testclient import TestClient
+
+from trailhead_api.db import get_session
 from trailhead_api.freshness import utc_now
+from trailhead_api.main import app
+from trailhead_api.models import Status
 
 from .conftest import make_condition, make_trail
 
@@ -40,28 +46,16 @@ def test_catalogue_size_counts_every_trail_including_never_derived(client, sessi
 
 def test_a_fresh_derivation_is_not_stale_and_sets_the_age(client, session):
     make_trail(session, "t_ridgeway", "Ridgeway Loop")
-    make_condition(session, "t_ridgeway", __import__("trailhead_api.models", fromlist=["Status"]).Status.good, derived_at=utc_now() - timedelta(minutes=10))
+    make_condition(session, "t_ridgeway", Status.good, derived_at=utc_now() - timedelta(minutes=10))
 
     body = client.get("/api/v1/status").json()
 
     assert body["catalogue_size"] == 1
     assert body["stale_count"] == 0
-    assert body["newest_derivation_age_seconds"] == pytest_approx(600, 5)
-
-
-def pytest_approx(expected, tolerance):
-    """Tiny local helper so this file needs no extra import for one check."""
-
-    class _Approx:
-        def __eq__(self, other):
-            return abs(other - expected) <= tolerance
-
-    return _Approx()
+    assert body["newest_derivation_age_seconds"] == pytest.approx(600, abs=5)
 
 
 def test_a_stale_derivation_counts_toward_stale_count(client, session):
-    from trailhead_api.models import Status
-
     make_trail(session, "t_ridgeway", "Ridgeway Loop")
     make_condition(session, "t_ridgeway", Status.good, derived_at=utc_now() - timedelta(hours=7))
 
@@ -72,8 +66,6 @@ def test_a_stale_derivation_counts_toward_stale_count(client, session):
 
 
 def test_newest_derivation_age_tracks_the_most_recent_across_the_catalogue(client, session):
-    from trailhead_api.models import Status
-
     make_trail(session, "t_old", "Old")
     make_trail(session, "t_new", "New")
     make_condition(session, "t_old", Status.good, derived_at=utc_now() - timedelta(hours=2))
@@ -86,8 +78,6 @@ def test_newest_derivation_age_tracks_the_most_recent_across_the_catalogue(clien
 
 
 def test_status_mixes_stale_and_fresh_trails_correctly(client, session):
-    from trailhead_api.models import Status
-
     make_trail(session, "t_fresh", "Fresh")
     make_trail(session, "t_stale", "Stale")
     make_trail(session, "t_never", "Never Observed")
@@ -102,11 +92,6 @@ def test_status_mixes_stale_and_fresh_trails_correctly(client, session):
 
 def test_status_needs_no_credential(session):
     """Consistent with every other read route; N1 named only the two writes."""
-    from fastapi.testclient import TestClient
-
-    from trailhead_api.db import get_session
-    from trailhead_api.main import app
-
     app.dependency_overrides[get_session] = lambda: session
     bare = TestClient(app)
     try:
