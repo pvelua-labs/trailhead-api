@@ -9,9 +9,9 @@ surface accepts.
 
 from datetime import UTC, datetime, timedelta
 
-from trailhead_api.models import Trail
+from trailhead_api.models import Condition, Observation, Status, Trail
 
-from .conftest import TEST_SERVICE_TOKEN, make_condition, make_trail
+from .conftest import make_condition, make_trail
 
 
 def archive(client, trail_id="t_ridgeway"):
@@ -79,7 +79,7 @@ def test_archiving_requires_the_service_credential(client, session, bare_client)
 def test_archiving_does_not_touch_stored_observations_or_conditions(client, session):
     """Archival is not deletion — the data stays."""
     make_trail(session, "t_ridgeway", "Ridgeway Loop")
-    make_condition(session, "t_ridgeway", __import__("trailhead_api.models", fromlist=["Status"]).Status.good)
+    make_condition(session, "t_ridgeway", Status.good)
 
     archive(client)
 
@@ -191,8 +191,6 @@ def test_posting_an_observation_for_an_archived_trail_is_409(client, session):
 
 
 def test_a_409_archived_observation_stores_and_derives_nothing(client, session):
-    from trailhead_api.models import Condition, Observation
-
     make_trail(session, "t_ridgeway", "Ridgeway Loop")
     archive(client)
 
