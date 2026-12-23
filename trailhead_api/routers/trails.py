@@ -57,7 +57,7 @@ def _current_condition():
 def trail_rows(
     session: Session,
     status: StatusFilter | None = None,
-    include_archived: bool = False,
+    include_archived: bool = True,
 ) -> list[tuple[Trail, Condition | None]]:
     """Every trail with its current condition, optionally filtered.
 
@@ -67,10 +67,14 @@ def trail_rows(
     this module does, which is what keeps it a consumer of the §1 shape rather
     than of the database.
 
-    N4 (Contract §10, 2026-12-21): archived trails are excluded from this,
-    "the default read", unless `include_archived` is set. Status.py's catalogue
-    counters and the UI both call this with the default, so an archived trail
-    silently drops out of both without either needing to know why.
+    N4 rework (Contract §10, 2026-12-23 — amends the 2026-12-21 §13 entry):
+    an archived trail now stays in "the default read". `include_archived`
+    defaults to `True`; passing `?include_archived=false` is what excludes an
+    archived trail. `?include_archived=true` remains accepted, as the now-
+    redundant default, for any caller already sending it explicitly.
+    Status.py's catalogue counters and the UI both call this with the new
+    default, so an archived trail counts and renders exactly like any other
+    trail unless a caller opts out.
     """
     current = _current_condition()
 
@@ -97,7 +101,7 @@ def trail_rows(
 @router.get("/trails", response_model=TrailListOut)
 def list_trails(
     status: StatusFilter | None = Query(default=None),
-    include_archived: bool = Query(default=False),
+    include_archived: bool = Query(default=True),
     session: Session = Depends(get_session),
 ) -> TrailListOut:
     rows = trail_rows(session, status, include_archived)
