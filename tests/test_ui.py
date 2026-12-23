@@ -263,3 +263,34 @@ def test_age_phrase_treats_a_naive_timestamp_as_utc():
     naive = (NOW - timedelta(hours=2)).replace(tzinfo=None)
 
     assert age_phrase(naive, NOW) == "2 h ago"
+
+
+# --- N4 rework (2026-12-23): archived trails now reach the UI --------------
+#
+# trails_page() calls trail_rows(session, selected) with no include_archived
+# override, so it inherits the module's default -- which the rework flipped
+# from False to True. An archived trail is therefore no longer silently
+# excluded from the page; it renders exactly like any other trail, with no
+# visual distinction, because the template was never given an `archived`
+# field to show. This is a real behavior change the rework introduces as a
+# side effect, not something this unit decided to add -- confirmed with the
+# Worker builder (option (a): leave as-is, since the Brief settled "the UI
+# shows what the default read shows" before this rework and nothing here
+# reopens it; a template/badge change would itself be a UI fence change this
+# unit is not scoped to make).
+
+
+def test_an_archived_trail_now_appears_on_the_page_unmarked(client, session):
+    """Documents the side effect of the N4 rework: the UI's call to
+    trail_rows() has no include_archived override, so it rides the new
+    default and an archived trail now shows up here too -- with nothing in
+    the row distinguishing it from an active trail, because this unit does
+    not touch the UI template (fence)."""
+    make_trail(session, "t_ridgeway", "Ridgeway Loop")
+    make_condition(session, "t_ridgeway", Status.good, "dry")
+    client.post("/api/v1/trails/t_ridgeway/archive")
+
+    body = page(client).text
+
+    assert "Ridgeway Loop" in body
+    assert "GOOD" in body
