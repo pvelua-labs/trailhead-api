@@ -1,15 +1,22 @@
-"""POST /api/v1/trails/{id}/archive — Brief N4, Contract §10 (2026-12-21).
+"""POST /api/v1/trails/{id}/archive — Brief N4, Contract §10 (2026-12-21, amended 2026-12-23).
 
 Archival: authenticated like N1's two write routes, idempotent (no un-archive
-exists so there is no second state to conflict with), and not a deletion —
+exists so there is no second state to conflict with), and not a deletion --
 observations, conditions and forecasts stay stored. Its visible effect is on
 the *default* read (trails.py, status.py, the UI) and on what the ingest
 surface accepts.
+
+N4 rework (2026-12-23): the Brief reversed the default-read rule. An archived
+trail now STAYS in the unfiltered `GET /api/v1/trails`, flagged
+`archived: true`; it is excluded only when `?include_archived=false` is
+passed. `?include_archived=true` is still accepted, now a no-op matching the
+default. The tests below reflect the new default throughout.
 """
 
 from datetime import UTC, datetime, timedelta
 
 from trailhead_api.models import Condition, Observation, Status, Trail
+from trailhead_api.routers.trails import trail_rows
 
 from .conftest import make_condition, make_trail
 
@@ -89,20 +96,38 @@ def test_archiving_does_not_touch_stored_observations_or_conditions(client, sess
     assert read["condition"]["status"] == "good"
 
 
-# --- The default read excludes an archived trail -----------------------------
+# --- N4 rework: the default read now INCLUDES an archived trail -------------
 
 
-def test_an_archived_trail_is_excluded_from_the_default_list(client, session):
+def test_an_archived_trail_stays_in_the_default_list(client, session):
+    """N4 rework (2026-12-23): the default read no longer excludes an
+    archived trail -- it stays, flagged."""
     make_trail(session, "t_ridgeway", "Ridgeway Loop")
     make_trail(session, "t_other", "Other Trail")
     archive(client, "t_ridgeway")
 
     trails = client.get("/api/v1/trails").json()["trails"]
 
+    assert {t["id"] for t in trails} == {"t_ridgeway", "t_other"}
+    archived_row = next(t for t in trails if t["id"] == "t_ridgeway")
+    assert archived_row["archived"] is True
+
+
+def test_include_archived_false_excludes_it(client, session):
+    """The new opt-out: `?include_archived=false` is what now excludes an
+    archived trail from the list."""
+    make_trail(session, "t_ridgeway", "Ridgeway Loop")
+    make_trail(session, "t_other", "Other Trail")
+    archive(client, "t_ridgeway")
+
+    trails = client.get("/api/v1/trails?include_archived=false").json()["trails"]
+
     assert [t["id"] for t in trails] == ["t_other"]
 
 
-def test_include_archived_true_shows_it_with_the_flag_set(client, session):
+def test_include_archived_true_is_still_accepted_as_a_no_op(client, session):
+    """A caller still sending the pre-rework `?include_archived=true` keeps
+    working -- it's just redundant now, since that's the default."""
     make_trail(session, "t_ridgeway", "Ridgeway Loop")
     archive(client)
 
@@ -124,7 +149,7 @@ def test_a_non_archived_trail_carries_archived_false_in_the_list(client, session
 def test_get_by_id_always_returns_an_archived_trail(client, session):
     """A direct lookup is not 'the default read' — the Brief does not ask to
     hide a trail from someone who already addressed it by id, and the data was
-    never deleted."""
+    never deleted. Unaffected by the N4 rework."""
     make_trail(session, "t_ridgeway", "Ridgeway Loop")
     archive(client)
 
@@ -134,50 +159,70 @@ def test_get_by_id_always_returns_an_archived_trail(client, session):
     assert response.json()["archived"] is True
 
 
-def test_status_quo_filter_and_include_archived_compose(client, session):
-    """?status= and ?include_archived= apply independently."""
+def test_status_filter_and_include_archived_compose(client, session):
+    """?status= and ?include_archived= apply independently, under the new
+    default too."""
     make_trail(session, "t_a", "A")
     make_trail(session, "t_b", "B")
     archive(client, "t_a")
 
-    everything = client.get("/api/v1/trails?include_archived=true").json()["trails"]
+    everything = client.get("/api/v1/trails").json()["trails"]
     unknown_only = client.get("/api/v1/trails?status=unknown").json()["trails"]
-    both = client.get("/api/v1/trails?status=unknown&include_archived=true").json()["trails"]
+    excluding_archived = client.get("/api/v1/trails?include_archived=false").json()["trails"]
+    both = client.get("/api/v1/trails?status=unknown&include_archived=false").json()["trails"]
 
-    assert {t["id"] for t in everything} == {"t_a", "t_b"}
-    assert {t["id"] for t in unknown_only} == {"t_b"}  # t_a excluded: archived
-    assert {t["id"] for t in both} == {"t_a", "t_b"}  # both unknown
+    assert {t["id"] for t in everything} == {"t_a", "t_b"}  # default: both, t_a archived
+    assert {t["id"] for t in unknown_only} == {"t_a", "t_b"}  # both unknown, t_a still included
+    assert {t["id"] for t in excluding_archived} == {"t_b"}  # t_a excluded: archived
+    assert {t["id"] for t in both} == {"t_b"}  # unknown AND not archived
 
 
-# --- GET /api/v1/status: an archived trail drops out of the catalogue -------
+# --- GET /api/v1/status: an archived trail now counts, like any other ------
 
 
-def test_status_excludes_an_archived_trail_from_catalogue_size(client, session):
+def test_status_includes_an_archived_trail_in_catalogue_size(client, session):
+    """N4 rework: /status rides the same default as the list (both call
+    trail_rows() unfiltered), so an archived trail now counts here too --
+    preserving the existing guarantee that the two can't disagree about what
+    the catalogue contains."""
     make_trail(session, "t_ridgeway", "Ridgeway Loop")
     make_trail(session, "t_other", "Other Trail")
     archive(client, "t_ridgeway")
 
     status = client.get("/api/v1/status").json()
 
-    assert status["catalogue_size"] == 1
+    assert status["catalogue_size"] == 2
 
 
-def test_status_excludes_an_archived_never_derived_trail_from_stale_count(client, session):
-    """A never-derived trail counts toward stale_count (test_status.py); once
-    archived, it should count toward neither catalogue_size nor stale_count."""
+def test_status_counts_an_archived_never_derived_trail_as_stale(client, session):
+    """An archived trail with no condition is still never-derived, so it
+    still counts toward stale_count under the new default -- archival does
+    not touch derived_at."""
     make_trail(session, "t_ridgeway", "Ridgeway Loop")
     archive(client)
 
     status = client.get("/api/v1/status").json()
 
     assert status == {
-        "catalogue_size": 0,
+        "catalogue_size": 1,
         "newest_derivation_age_seconds": None,
-        "stale_count": 0,
+        "stale_count": 1,
     }
 
 
-# --- Posting an observation for an archived trail: 409 -----------------------
+def test_status_can_still_exclude_archived_via_the_opt_out(client, session):
+    """status.py reuses trail_rows(); confirm the opt-out composes the same
+    way the list's does, for parity even though the ASSIGN only requires the
+    default to be decided."""
+    make_trail(session, "t_ridgeway", "Ridgeway Loop")
+    make_trail(session, "t_other", "Other Trail")
+    archive(client, "t_ridgeway")
+
+    rows = trail_rows(session, include_archived=False)
+    assert {trail.id for trail, _ in rows} == {"t_other"}
+
+
+# --- Posting an observation for an archived trail: 409 (unaffected) ---------
 
 
 def test_posting_an_observation_for_an_archived_trail_is_409(client, session):
