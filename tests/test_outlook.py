@@ -138,6 +138,12 @@ def test_weekend_is_null_with_only_one_of_the_two_days_held(client, session):
 
 
 def test_weekend_is_both_days_when_the_forecast_covers_them(client, session):
+    """Saturday's precipitation is set to 12mm: enough to cross the 24h
+    single-day muddy threshold (>10mm, §9.4 rule 5) so Saturday is muddy on
+    its own, but at/under the 72h muddy threshold (>15mm, rule 4) so it does
+    not also carry Sunday's 3-day window (Fri 0 + Sat 12 + Sun 0 = 12) over
+    that same threshold — Sunday stays good, independent of Saturday's rain,
+    which is the contrast the test wants."""
     make_trail(session, "t_ridgeway", "Ridgeway Loop", Surface.dirt)
     today = datetime.now(UTC).date()
     saturday, sunday = independent_next_weekend(today)
@@ -148,7 +154,7 @@ def test_weekend_is_both_days_when_the_forecast_covers_them(client, session):
         client,
         "t_ridgeway",
         [
-            forecast_day(saturday_offset, status_seed=22.0),
+            forecast_day(saturday_offset, status_seed=12.0),
             forecast_day(sunday_offset),
         ],
     )
