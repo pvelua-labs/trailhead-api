@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from .db import Base, engine
-from .routers import archive, forecast, observations, status, trail_create, trails, ui
+from .routers import archive, forecast, observations, outlook, status, trail_create, trails, ui
 
 
 def init_db() -> None:
@@ -27,6 +27,7 @@ app.include_router(trails.router)
 app.include_router(trail_create.router)
 app.include_router(observations.router)
 app.include_router(forecast.router)
+app.include_router(outlook.router)
 app.include_router(status.router)
 app.include_router(archive.router)
 # The UI last: it owns "/" only, and reads the same rows the JSON surface
